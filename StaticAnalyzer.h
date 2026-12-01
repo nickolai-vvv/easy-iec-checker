@@ -87,6 +87,7 @@ private:
     // Новые проверки добавляются здесь:
     // rules_.push_back(std::make_unique<NewRule>());
     void registerRules();
+    void registerSil3Rules();
 
     // Второй этап пайплайна.
     //
@@ -123,6 +124,9 @@ private:
         const std::string& s,
         const std::string& suffix
     );
+
+    // Исключает служебные каталоги, которые не являются кодом проекта.
+    static bool isExcludedSourcePath(const std::filesystem::path& file);
 
     // Удаляет неактивную часть строки make.mk.
     //

@@ -45,3 +45,6 @@ compile_commands.json
 Thumbs.db
 Desktop.ini
 static-analyzer-ALTPRO
+
+# Project resources are supplied separately and must not be versioned.
+resource/

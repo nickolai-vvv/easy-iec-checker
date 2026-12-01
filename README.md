@@ -9,7 +9,7 @@ IDE, or CI job.
 - Explicit constant array index outside declared bounds.
 - Implicit numeric conversion in an assignment.
 - `REAL` / `LREAL` comparison using `=` or `<>`.
-- Reading a local variable before an initializer or an assignment.
+- Reading a local variable before an initializer or an assignment (temporarily disabled).
 - Integer division whose result is assigned to `REAL` / `LREAL`.
 
 For example, `Values[3]` is invalid for `ARRAY [0..2] OF INT`. An assignment
@@ -73,6 +73,10 @@ makefile explicitly:
 
 The analyzer extracts `.st` source paths from the makefile. Line continuations
 using `\` and relative paths are supported.
+
+Files located in a directory named `_System`, `_Unicon`, or `lib` are excluded
+from analysis at any nesting level. These directories are treated as external
+or generated code rather than project source code.
 
 ```makefile
 FILES = \

@@ -2,6 +2,8 @@
 #include "DiagnosticOutput.h"
 #include "ProjectAnalysis.h"
 #include "SafetyRules.h"
+#include "ForbiddenPatternRule.h"
+#include "StructuralRulesRule.h"
 
 #include <algorithm>
 #include <cctype>
@@ -87,11 +89,12 @@ void StaticAnalyzer::registerRules() {
     rules_.push_back(std::make_unique<ArrayBoundsRule>());
     rules_.push_back(std::make_unique<ImplicitConversionRule>());
     rules_.push_back(std::make_unique<RealComparisonRule>());
-    rules_.push_back(std::make_unique<UninitializedVariableRule>());
+    // Временно отключено: правило требует более точного анализа потока данных.
+    // rules_.push_back(std::make_unique<UninitializedVariableRule>());
     rules_.push_back(std::make_unique<IntegerDivisionRule>());
+    registerSil3Rules();
 }
 
-#if 0 // Устаревшие наборы правил. В проекте используются только пять правил выше.
 void StaticAnalyzer::registerSil3Rules() {
 
     // Универсальное правило для простых запретов по текстовому паттерну.
@@ -104,11 +107,9 @@ void StaticAnalyzer::registerSil3Rules() {
 			{ "XOR", "XOR", "forbidden logical operator XOR", true, false},
             //{ "OR" ,  "OR", "forbidden logical operator OR" , true, false },
             //{ "AND", "AND", "forbidden logical operator AND", true, false },
-            { "NOT", "NOT", "forbidden logical operator NOT", true, false },
 
                 // Запрещённые преобразования типов.
             { "REAL_TO_INT", "REAL_TO_INT", "forbidden conversion REAL_TO_INT", true, false},
-            { "REAL_TO_DINT",  "REAL_TO_DINT",  "forbidden conversion REAL_TO_DINT",  true, false },
             { "LREAL_TO_INT",  "LREAL_TO_INT",  "forbidden conversion LREAL_TO_INT",  true, false },
             { "LREAL_TO_DINT", "LREAL_TO_DINT", "forbidden conversion LREAL_TO_DINT", true, false },
             { "REAL_TO_WORD",  "REAL_TO_WORD",  "forbidden conversion REAL_TO_WORD",  true, false },
@@ -128,7 +129,6 @@ void StaticAnalyzer::registerSil3Rules() {
 
                 // Адресация, указатели и нетипизированные интерфейсы.
             { "POINTER", "POINTER", "forbidden POINTER",                true, false },
-            { "ADR",     "ADR",     "forbidden ADR",                    true, false },
             { "AT",      "AT",      "forbidden AT absolute addressing", true, false },
             { "ANY",     "ANY",     "forbidden ANY untyped parameter",  true, false },
 
@@ -137,16 +137,10 @@ void StaticAnalyzer::registerSil3Rules() {
             { "TIMER",   "TIMER",   "forbidden TIMER legacy type",        true, false },
             { "COUNTER", "COUNTER", "forbidden COUNTER legacy type",      true, false },
 
-                // Технический долг ищем даже в комментариях.
-            { "TODO",  "TODO",  "forbidden TODO",  true, true },
-            { "FIXME", "FIXME", "forbidden FIXME", true, true },
-            { "HACK",  "HACK",  "forbidden HACK",  true, true }
     }
     ));
 
     // Блокируем сравнение REAL-переменных через '=' и '<>'.
-    rules_.push_back(std::make_unique<RealComparisonRule>());
-
     // Структурные правила:
     // - EXIT внутри циклов;
     // - RETURN в середине логики;
@@ -155,11 +149,6 @@ void StaticAnalyzer::registerSil3Rules() {
     rules_.push_back(std::make_unique<StructuralRulesRule>());
 }
 
-void StaticAnalyzer::registerDevelopmentRules() {
-    rules_.push_back(std::make_unique<RealComparisonRule>());
-    rules_.push_back(std::make_unique<DevelopmentRulesRule>());
-}
-#endif
 
 // Второй этап пайплайна.
 //
@@ -170,7 +159,7 @@ void StaticAnalyzer::collectSources() {
 
     if (sourceFiles_.empty()) {
         std::cerr << makefile_.string()
-            << ": warning: no .st files found in makefile\n";
+            << ": warning: no .sts files found in makefile\n";
     }
 }
 
@@ -187,6 +176,10 @@ void StaticAnalyzer::analyzeSources() {
 
     std::vector<std::filesystem::path> resolvedFiles;
     for (const std::filesystem::path& fileFromMake : sourceFiles_) {
+        if (isExcludedSourcePath(fileFromMake)) {
+            continue;
+        }
+
         // make.mk может содержать относительные пути.
         // Поэтому сначала ищем реальный файл на диске.
         std::filesystem::path resolved = resolveFilePath(fileFromMake);
@@ -203,6 +196,10 @@ void StaticAnalyzer::analyzeSources() {
         // Главное архитектурное место:
         // StaticAnalyzer не знает, какое именно правило запускается.
         // Он просто проходит по массиву IRule и вызывает общий метод checkFile().
+        if (isExcludedSourcePath(resolved)) {
+            continue;
+        }
+
         DiagnosticOutput::setDisplayPath(resolved, fileFromMake);
         resolvedFiles.push_back(resolved);
     }
@@ -279,6 +276,29 @@ bool StaticAnalyzer::endsWithCaseInsensitive(
     }
 
     return true;
+}
+
+bool StaticAnalyzer::isExcludedSourcePath(const std::filesystem::path& file) {
+    for (const std::filesystem::path& part : file) {
+        std::string directory = part.string();
+
+        std::transform(
+            directory.begin(),
+            directory.end(),
+            directory.begin(),
+            [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            }
+        );
+
+        if (directory == "_system" ||
+            directory == "_unicon" ||
+            directory == "lib") {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // Удаляет неактивную часть строки make.mk.
@@ -417,7 +437,7 @@ std::vector<std::filesystem::path> StaticAnalyzer::extractStsFilesFromMakefile()
         while (iss >> token) {
             token = cleanToken(token);
 
-            if (endsWithCaseInsensitive(token, ".st")) {
+            if (endsWithCaseInsensitive(token, ".sts")) {
                 uniqueFiles.insert(std::filesystem::path(token));
             }
         }

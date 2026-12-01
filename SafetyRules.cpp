@@ -1,6 +1,9 @@
 #include "SafetyRules.h"
 #include "ProjectAnalysis.h"
 
+#include <algorithm>
+#include <cctype>
+#include <exception>
 #include <regex>
 #include <set>
 
@@ -17,6 +20,110 @@ static bool parseAssignment(const std::string& code, std::smatch& match) {
 static std::string assignmentTarget(const std::string& lhs) {
     const size_t bracket = lhs.find('[');
     return ProjectAnalysis::trim(lhs.substr(0, bracket));
+}
+
+static bool isDivisionOperandCharacter(char value) {
+    return std::isalnum(static_cast<unsigned char>(value)) ||
+        value == '_' ||
+        value == '.';
+}
+
+static std::string readOperandBeforeDivision(
+    const std::string& expression,
+    size_t divisionPosition
+) {
+    size_t end = divisionPosition;
+    while (end > 0 && std::isspace(static_cast<unsigned char>(expression[end - 1]))) {
+        --end;
+    }
+
+    size_t begin = end;
+    while (begin > 0 && isDivisionOperandCharacter(expression[begin - 1])) {
+        --begin;
+    }
+
+    return expression.substr(begin, end - begin);
+}
+
+static std::string readOperandAfterDivision(
+    const std::string& expression,
+    size_t divisionPosition
+) {
+    size_t begin = divisionPosition + 1;
+    while (begin < expression.size() &&
+        std::isspace(static_cast<unsigned char>(expression[begin]))) {
+        ++begin;
+    }
+
+    size_t end = begin;
+    while (end < expression.size() && isDivisionOperandCharacter(expression[end])) {
+        ++end;
+    }
+
+    return expression.substr(begin, end - begin);
+}
+
+static bool isIntegerLiteralThatFitsType(
+    const std::string& expression,
+    const std::string& targetType
+) {
+    const std::string value = ProjectAnalysis::trim(expression);
+
+    if (value.empty()) {
+        return false;
+    }
+
+    size_t firstDigit = 0;
+    if (value[0] == '+' || value[0] == '-') {
+        firstDigit = 1;
+    }
+
+    if (firstDigit == value.size() ||
+        !std::all_of(value.begin() + firstDigit, value.end(), [](unsigned char c) {
+            return std::isdigit(c) != 0;
+        })) {
+        return false;
+    }
+
+    long long number = 0;
+    try {
+        number = std::stoll(value);
+    }
+    catch (const std::exception&) {
+        return false;
+    }
+
+    const std::string type = ProjectAnalysis::lower(targetType);
+
+    if (type == "sint") {
+        return number >= -128 && number <= 127;
+    }
+
+    if (type == "usint" || type == "byte") {
+        return number >= 0 && number <= 255;
+    }
+
+    if (type == "int") {
+        return number >= -32768 && number <= 32767;
+    }
+
+    if (type == "uint" || type == "word") {
+        return number >= 0 && number <= 65535;
+    }
+
+    if (type == "dint") {
+        return number >= -2147483648LL && number <= 2147483647LL;
+    }
+
+    if (type == "udint" || type == "dword") {
+        return number >= 0 && number <= 4294967295LL;
+    }
+
+    if (type == "lint" || type == "ulint" || type == "lword") {
+        return type != "ulint" || number >= 0;
+    }
+
+    return false;
 }
 
 #pragma endregion
@@ -107,6 +214,8 @@ int ImplicitConversionRule::check(const ProjectAnalysis& project) const {
             if (!destination || destination->isArray || !sourceValue ||
                 !ProjectAnalysis::isNumericType(destination->type) ||
                 !ProjectAnalysis::isNumericType(sourceValue->type) ||
+                (ProjectAnalysis::isIntegerType(destination->type) &&
+                    isIntegerLiteralThatFitsType(assignment[2], destination->type)) ||
                 ProjectAnalysis::lower(destination->type) ==
                     ProjectAnalysis::lower(sourceValue->type)) {
                 continue;
@@ -296,7 +405,6 @@ std::string IntegerDivisionRule::description() const {
 
 int IntegerDivisionRule::check(const ProjectAnalysis& project) const {
     int errors = 0;
-    const std::regex division(R"(([^/\s]+)\s*/\s*([^/\s;]+))");
 
     for (const auto& source : project.sources()) {
         for (const auto& line : source.lines) {
@@ -315,27 +423,32 @@ int IntegerDivisionRule::check(const ProjectAnalysis& project) const {
             }
 
             const std::string rhs = assignment[2];
-            for (std::sregex_iterator it(rhs.begin(), rhs.end(), division), end;
-                it != end;
-                ++it) {
-                if (!ProjectAnalysis::isIntegerExpression(source, (*it)[1], project) ||
-                    !ProjectAnalysis::isIntegerExpression(source, (*it)[2], project)) {
+            size_t divisionPosition = rhs.find('/');
+
+            while (divisionPosition != std::string::npos) {
+                const std::string left = readOperandBeforeDivision(rhs, divisionPosition);
+                const std::string right = readOperandAfterDivision(rhs, divisionPosition);
+
+                if (!ProjectAnalysis::isIntegerExpression(source, left, project) ||
+                    !ProjectAnalysis::isIntegerExpression(source, right, project)) {
+                    divisionPosition = rhs.find('/', divisionPosition + 1);
                     continue;
                 }
 
                 const size_t column = static_cast<size_t>(
-                    assignment.position(2) + (*it).position()
+                    assignment.position(2) + divisionPosition
                 );
                 ProjectAnalysis::report(
                     source.file,
                     line.number,
                     column + 1,
-                    column + (*it).length(),
+                    column + 1,
                     9005,
                     "integer division before assignment to REAL is forbidden; "
                     "convert operands to REAL/LREAL first"
                 );
                 ++errors;
+                divisionPosition = rhs.find('/', divisionPosition + 1);
             }
         }
     }

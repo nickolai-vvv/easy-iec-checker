@@ -131,6 +131,8 @@
     <ClCompile Include="main.cpp" />
     <ClCompile Include="ProjectAnalysis.cpp" />
     <ClCompile Include="SafetyRules.cpp" />
+    <ClCompile Include="ForbiddenPatternRule.cpp" />
+    <ClCompile Include="StructuralRulesRule.cpp" />
     <ClCompile Include="StaticAnalyzer.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -215,6 +217,8 @@
     <ClInclude Include="DiagnosticOutput.h" />
     <ClInclude Include="ProjectAnalysis.h" />
     <ClInclude Include="SafetyRules.h" />
+    <ClInclude Include="ForbiddenPatternRule.h" />
+    <ClInclude Include="StructuralRulesRule.h" />
     <ClInclude Include="StaticAnalyzer.h" />
     <ClInclude Include="_IRule.h" />
   </ItemGroup>

@@ -19,7 +19,11 @@ static std::string stripComments(
                 input[i] == '*' &&
                 input[i + 1] == ')') {
                 block = false;
+                out += "  ";
                 ++i;
+            }
+            else {
+                out += ' ';
             }
 
             continue;
@@ -29,6 +33,8 @@ static std::string stripComments(
             if (input[i] == '}') {
                 brace = false;
             }
+
+            out += ' ';
 
             continue;
         }
@@ -41,12 +47,14 @@ static std::string stripComments(
         // Блочный комментарий может продолжаться на следующих строках.
         if (i + 1 < input.size() && input[i] == '(' && input[i + 1] == '*') {
             block = true;
+            out += "  ";
             ++i;
             continue;
         }
 
         if (input[i] == '{') {
             brace = true;
+            out += ' ';
             continue;
         }
 
